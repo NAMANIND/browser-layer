@@ -1124,6 +1124,17 @@ test('downloads are saved and reported; uploads go through inputs and file choos
   assert.match((await run('read')).out, /resume upload-test\.txt[\s\S]*attached upload-test\.txt/)
 })
 
+test('wait for text that is already on the page costs one read, not a settle and a second read', async () => {
+  await run('tab', `${base}/page/a`)
+  const timed = async (...args: string[]) => { const began = Date.now(); const r = await run(...args); return { ...r, ms: Date.now() - began } }
+  const find = await timed('find', 'page a')
+  const wait = await timed('wait', 'page a')
+  assert.equal(wait.code, 0)
+  assert.match(wait.out, /no visible change/)
+  // The CLI's own start is in both; what is left is the daemon's work.
+  assert.ok(wait.ms < find.ms + 300, `wait took ${wait.ms} ms, find ${find.ms} ms`)
+})
+
 test('scroll brings in lazily loaded rows; hover reveals a menu; wait and eval', async () => {
   await run('tab', `${base}/scroll`)
   assert.match((await run('scroll', 'bottom')).out, /^\+ row 2[0-4]$/m)

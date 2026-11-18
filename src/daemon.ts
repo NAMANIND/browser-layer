@@ -640,8 +640,8 @@ function changedCollections(snap: Awaited<ReturnType<typeof snapshot>>, added: s
   return { found: moved(snap.tree), lines }
 }
 
-async function changes(tab: Tab, settled = ''): Promise<string> {
-  const snap = await snapshot(tab)
+async function changes(tab: Tab, settled = '', read?: Awaited<ReturnType<typeof snapshot>>): Promise<string> {
+  const snap = read ?? await snapshot(tab)
   const before = tab.shown.get(contextOf(snap.text))
   if (!before || before.doc !== tab.doc) return contextOf(snap.text) === 'page' ? mapView(tab, snap, settled) : openedView(tab, snap, settled)
   const { removed, added } = diffLines(before.text.split('\n'), snap.text.split('\n'))
@@ -1456,9 +1456,15 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
     const end = Date.now() + policy['wait.timeoutMs']
     // Matched as find matches: letter case and runs of whitespace do not matter.
     const plain = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
-    while (plain((await snapshot(tab)).text).includes(plain(c.text)) === !!c.gone) {
+    const met = (text: string) => plain(text).includes(plain(c.text!)) !== !!c.gone
+    let snap = await snapshot(tab)
+    // Already so: nothing was waited for, so the read just taken is the answer. A page that was still moving, or
+    // that has a dialog, a download or a pop-up to report, goes the long way below.
+    if (met(snap.text) && !tab.dialog && !tab.downloads.length && !tab.saving.length && !tab.opened.length && !caused(tab)) return changes(tab, '', snap)
+    while (!met(snap.text)) {
       if (Date.now() > end) throw new Error(`"${c.text}" ${c.gone ? 'is still on the page' : 'did not appear'} after ${policy['wait.timeoutMs']} ms`)
       await sleep(250)
+      snap = await snapshot(tab)
     }
     return answer(tab)
   },
