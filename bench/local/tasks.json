@@ -134,5 +134,22 @@
       "14",
       "Marilyn Monroe"
     ]
+  },
+  {
+    "id": "long-mystery-stock",
+    "long": true,
+    "prompt": "On books.toscrape.com, look at the Mystery category. For each of the 20 books on its first page, open the book's own page and read the number of copies in stock. What is the total number of copies in stock across those 20 books?",
+    "expect": [
+      "258"
+    ]
+  },
+  {
+    "id": "long-popup-windows",
+    "long": true,
+    "prompt": "On https://the-internet.herokuapp.com/windows the link 'Click Here' opens a new window. Do this three times, each time reading the heading of the window it opens, and after each one read the heading of the original page again to confirm you are back on it. Report the new window's heading and the original page's heading.",
+    "expect": [
+      "New Window",
+      "Opening a new window"
+    ]
   }
 ]
