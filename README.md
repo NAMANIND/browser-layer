@@ -42,6 +42,11 @@ Paired by task, no metric differs beyond chance (95% intervals include zero): th
 with browser-layer 11% cheaper and 16% slower in total, both inside the noise at 50 tasks. Many of these tasks
 hit sites that block automated browsers, which lowers both scores.
 
+## What's new in 0.1.6
+
+- **`wait` is quicker.** When the text is already on the page, `wait` answers from the read it just took instead of
+  settling and reading again: about 80 to 120 ms where it took 500 to 850 ms.
+
 ## What's new in 0.1.5
 
 - **A list to its end.** `get --all` follows a list's next link, its "Load more" control or its scroll until the list
