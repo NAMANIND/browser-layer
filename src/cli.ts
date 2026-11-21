@@ -24,6 +24,8 @@ Start here
   steps '<cmd>; <cmd>; ...'   everything you already know in one call (actions answer in one line, reads and the last
                        step in full); the first error stops the rest. Many records, one call: names repeat across pages, refs do not:
                        steps 'tab <url1>; click "Details"; find "matrix" --urls; tab <url2>; click "Details"; find "matrix" --urls'
+  steps '<cmd with {1} {2}>' --row 'a|b' --row 'c|d'   the same steps once per row, one answer per row: lookups that differ only by a value,
+                       never one call per value: steps 'pick Author "{1}"; pick Tag "{2}"; click Search; find quotes' --row 'Jane Austen|love' --row 'Bob Marley|love'
   read <ref> · find <text> · get <ref>   go deeper only where you need to
   --out <file>         a big result goes to a file; read it back: find <text> --in <file> · read <file> --lines a-b · get <file>
   Many pages, one call, never a shell loop: open --out f <url…> (static HTML, XML sitemaps, feeds), each --out f '<read>' <url…>
@@ -227,6 +229,8 @@ function parse(words: string[]) {
   const where: string[] = []
   for (let w = take('--where'); w !== undefined; w = take('--where')) where.push(w)
   const cols = take('--cols')?.split(',').map(c => c.trim())
+  const rows: string[] = []
+  for (let r = take('--row'); r !== undefined; r = take('--row')) rows.push(r)
   // The daemon runs elsewhere, so the file is resolved against the agent's working directory here.
   const out = take('--out')
   const file = out === undefined ? undefined : resolve(out)
@@ -235,7 +239,7 @@ function parse(words: string[]) {
   const attach = take('--attach')
   const has = (flag: string) => argv.includes(flag)
   const [cmd, target, ...rest] = argv.filter(a => !FLAGS.has(a))
-  return { cmd, target, rest, page, limit, sort, cols, group, more, from, inFile, lines, where: where.length ? where : undefined, file, session, profile, attach, has }
+  return { cmd, target, rest, page, limit, sort, cols, group, more, from, inFile, lines, where: where.length ? where : undefined, rows, file, session, profile, attach, has }
 }
 
 type Parsed = ReturnType<typeof parse>
@@ -403,20 +407,26 @@ async function main() {
 
   if (cmd === 'mcp') return serve()
 
-  const stepsOf = (text: string) => script(text).map(({ raw, words }) => {
-    const p = parse(words)
+  // A row's values fill {1}, {2} in the words, after they are read, so a value cannot add or change a command.
+  const stepsOf = (text: string, row?: string[], n = 0) => script(text).map(({ raw, words }) => {
+    const fill = (w: string) => row ? w.replace(/\{(\d+)\}/g, (_, i) => row[i - 1] ?? fail(`steps: row ${n} has no value ${i}`)) : w
+    const p = parse(words.map(fill))
     if (!LIVE.has(p.cmd) || p.cmd === 'stop' || p.session !== undefined || p.profile !== undefined) fail(`steps runs live-tab commands, without stop, --session or --profile: "${raw}"`)
-    return { ...liveCommand(p), raw }
+    return { ...liveCommand(p), raw: row ? words.map(fill).join(' ') : raw }
   })
 
   if (cmd === 'steps') {
-    const steps = stepsOf([target, ...rest].join(' '))
-    if (!steps.length) fail(`usage: browser-layer steps 'type 14 "Mumbai"; press Enter; read'`)
-    const reply = await live({ cmd: 'steps', session, steps })
-    if (!reply.ok) fail(`error: ${reply.error}`)
-    console.log(reply.text)
-    // A step that failed stops a shell chain after this call too.
-    if (/\nstopped at step \d+ of \d+/.test(reply.text!)) process.exit(1)
+    const template = [target, ...rest].join(' ')
+    const { rows } = parsed
+    if (!script(template).length) fail(`usage: browser-layer steps 'type 14 "Mumbai"; press Enter; read' [--row 'a|b' …]`)
+    for (const [i, row] of (rows.length ? rows : [undefined]).entries()) {
+      const values = row?.split('|')
+      const reply = await live({ cmd: 'steps', session, steps: stepsOf(template, values, i + 1) })
+      if (!reply.ok) fail(`error: ${reply.error}`)
+      console.log(row === undefined ? reply.text : `== row ${i + 1}: ${row}\n${reply.text}`)
+      // A step that failed stops a shell chain after this call too.
+      if (/\nstopped at step \d+ of \d+/.test(reply.text!)) process.exit(1)
+    }
     return
   }
 

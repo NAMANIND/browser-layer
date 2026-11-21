@@ -1574,6 +1574,19 @@ test('steps runs several commands in one call: actions in one line, reads and th
   assert.doesNotMatch(stop.out, /2\. find/)
 })
 
+test('steps --row runs the steps once per row, a row\'s values filling {1} and {2} without changing the commands', async () => {
+  await run('tab', `${base}/form2`)
+  const r = await run('steps', 'type Query "{1}"; press Enter; find submitted', '--row', 'first one', '--row', 'x"; click 99999; "y')
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /^== row 1: first one$/m)
+  assert.match(r.out, /^== row 2: x"; click 99999; "y$/m)
+  assert.match(r.out, /submitted first one/)
+  assert.match(r.out, /submitted x"; click 99999; "y/)
+  const short = await run('steps', 'type Query {2}', '--row', 'only one')
+  assert.equal(short.code, 1)
+  assert.match(short.out, /row 1 has no value 2/)
+})
+
 test('a covered control names what covers it and the buttons that answer it', async () => {
   await run('tab', `${base}/banner`)
   const r = await run('click', 'Behind')
