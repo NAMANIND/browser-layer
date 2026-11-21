@@ -24,8 +24,9 @@ Start here
   steps '<cmd>; <cmd>; ...'   everything you already know in one call (actions answer in one line, reads and the last
                        step in full); the first error stops the rest. Many records, one call: names repeat across pages, refs do not:
                        steps 'tab <url1>; click "Details"; find "matrix" --urls; tab <url2>; click "Details"; find "matrix" --urls'
-  steps '<cmd with {1} {2}>' --row 'a|b' --row 'c|d'   the same steps once per row, one answer per row: lookups that differ only by a value,
-                       never one call per value: steps 'type Name "{1}"; pick Size "{2}"; click Search; find results' --row 'Ada|Large' --row 'Bo|Small'
+  query '<from <url> [all pages]; follow; want <label>, …; where <column><op><value>>'   one table from a page's main list and, with follow, from
+                       each record's own page (its labelled facts): no paging, no loop over pages; the answer says how complete it is. --out <file> saves it;
+                       get <file> --where/--count/--group reads it back. query 'from https://shop.example/tools all pages; follow; want Availability'
   read <ref> · find <text> · get <ref>   go deeper only where you need to
   --out <file>         a big result goes to a file; read it back: find <text> --in <file> · read <file> --lines a-b · get <file>
   Many pages, one call, never a shell loop: open --out f <url…> (static HTML, XML sitemaps, feeds), each --out f '<read>' <url…>

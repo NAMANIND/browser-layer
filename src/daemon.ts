@@ -1,14 +1,16 @@
 // The background process that keeps live tabs alive between CLI calls.
 // It owns one headless Chrome, a persistent profile, and a socket the CLI talks to.
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Dialog, type Page, type Request, type Route } from 'playwright-core'
 import { isTracker } from './trackers.js'
 import { findBrowser } from './browser.js'
 import { ceiling, home, loadJar, saveJar, type Cookie } from './session.js'
 import { COLLECTIONS, LANDMARKS, humanCheck, isTrigger, newRefs, readTree, withRefs, type Node, type Refs } from './reader.js'
-import { bounded, bulkAnswer, bulkRun, diffLines, findRef, goneLines, itemsLine, paginate, renderArrival, renderMap, renderText, searchLines, sliceLines, type Bulk } from './render.js'
+import { bounded, bulkAnswer, bulkRun, diffLines, failure, findRef, goneLines, itemsLine, paginate, renderArrival, readBulk, renderMap, renderText, searchLines, sliceLines, type Bulk } from './render.js'
+import { addressOf, factsOf, joined, parseSpec } from './query.js'
 import { call, drag, fill, heldBy, isChecked, isFileInput, pick, pointer, setFiles, submit, wheel, type Pointer, type Target } from './act.js'
 import { fromTsv, group, query, records, toTsv, where, type Query, type Records } from './data.js'
 import { pidPath, ping, socketPath, VERSION } from './client.js'
@@ -167,7 +169,7 @@ export type Command = {
 } & Query
 
 // Commands that only read a page, for the shorter time limit.
-const READS = new Set(['read', 'map', 'find', 'get', 'screenshot', 'net', 'tabs', 'status', 'cookies', 'storage'])
+const READS = new Set(['read', 'map', 'find', 'get', 'facts', 'screenshot', 'net', 'tabs', 'status', 'cookies', 'storage'])
 
 // Tab ids are unique across the daemon; each session (one agent, one task) has its own current tab.
 const tabs = new Map<number, Tab>()
@@ -1115,6 +1117,21 @@ async function addresses(c: Command): Promise<string[]> {
   return [...new Set(found)]
 }
 
+// The list a query reads: the one with most records outside the parts that frame a page (WAI-ARIA landmarks for
+// navigation, the aside, the banner and the footer), which hold its menus and not its subject.
+const PAGE_FRAME = new Set(['navigation', 'complementary', 'banner', 'contentinfo'])
+function mainList(tree: Node, origin: string): Node | undefined {
+  const lists: Node[] = []
+  const walk = (n: Node) => {
+    if (PAGE_FRAME.has(n.role ?? '')) return
+    if (n.ref && ['list', 'table', 'grid', 'treegrid'].includes(n.role ?? '')) lists.push(n)
+    n.children?.forEach(walk)
+  }
+  walk(tree)
+  const size = (n: Node) => records(n, origin, caps()).rows.length
+  return lists.sort((a, b) => size(b) - size(a))[0]
+}
+
 // What a command can act on: a box is checked (WAI-ARIA: it has a checked state), a field is typed into. Where a
 // control of that kind matches the name, the command means one of those, whatever else is named so; a click can act
 // on anything, so among equals it asks which.
@@ -1245,6 +1262,43 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
     const all = results.map(r => r.page)
     run.finish(all)
     return bulkAnswer('each', all, c.out!, policy, run.kept.size)
+  },
+  // facts: what the current page states as label and value; query reads each record's page with it, through each.
+  async facts(c) {
+    const { tree, origin, text } = await snapshot(need(c.session))
+    const cell = (n: Node) => renderText({ block: true, children: n.children }, origin, caps()).replace(/\n/g, ' · ')
+    return factsOf(tree, cell, text.split('\n')).map(([label, value]) => `${label}\t${value}`).join('\n')
+  },
+  // query (docs/PLANS.md): one table from a page's main list, read to its end, and from each record's own page. The
+  // operators are get --all and each; the answer says how complete each part was.
+  async query(c) {
+    const spec = parseSpec(c.text ?? '')
+    const was = current.get(c.session)
+    const l = await loadTab(c.session, spec.from, true)
+    const dir = mkdtempSync(join(tmpdir(), 'bl-query-'))
+    try {
+      current.set(c.session, l.tab.id)
+      const { tree, origin } = await snapshot(l.tab)
+      const list = mainList(tree, origin)
+      if (!list) throw new Error(`no list or table on ${spec.from}: a query reads the page's main list`)
+      const file = join(dir, 'list.tsv')
+      const read = await run({ cmd: 'get', session: c.session, ref: String(list.ref), all: spec.all, urls: true, out: file })
+      let table = fromTsv(readFileSync(file, 'utf8'))
+      let coverage = `list ${spec.all ? /(ended|stopped|not shown to be complete|all this page shows)[^\n]*/.exec(read)?.[0] ?? 'not shown to be complete' : 'first page only'}`
+      if (spec.follow) {
+        const pages = join(dir, 'pages.txt')
+        await run({ cmd: 'each', session: c.session, file, cols: spec.via ? [spec.via] : undefined, steps: [{ cmd: 'facts', session: c.session }], out: pages })
+        const read = readBulk(pages)
+        const facts = new Map(read.filter(b => !failure(b)).map(b => [b.address, b.text.split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])]))
+        table = joined(table, facts, spec)
+        coverage += `; ${facts.size} of ${read.length} pages read, ${read.length - facts.size} failed`
+      }
+      return recordsView('query', table, { where: spec.where.length ? spec.where : undefined, out: c.out }, ` — ${coverage}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      if (was !== undefined && tabs.has(was)) current.set(c.session, was)
+      if (l.fresh) await l.tab.page.close().catch(() => {})
+    }
   },
   async tabs(c) {
     // The session's activity map: its tabs, most recently used first.

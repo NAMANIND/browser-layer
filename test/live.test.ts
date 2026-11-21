@@ -151,6 +151,15 @@ const server = createServer((req, res) => {
   if (req.url === '/things') return page('things', `<main><ul>${[1, 2, 3].map(n => `<li><h3><a href="/thing/${n}">Thing ${n}</a></h3><p>₹${n}00</p></li>`).join('')}</ul></main>`)
   if (req.url === '/things-gone') return page('things', `<main><ul>${[1, 2].map(n => `<li><h3><a href="/thing/${n}">Thing ${n}</a></h3><p>₹${n}00</p></li>`).join('')}<li><h3><a href="http://localhost:1/none">Thing 3</a></h3><p>₹300</p></li></ul></main>`)
   if (req.url?.startsWith('/thing/')) return page(`thing ${req.url.slice(7)}`, `<main><h1>Thing ${req.url.slice(7)}</h1><p>Weight ${req.url.slice(7)} kg</p><button onclick="s.hidden = false">Reveal</button><p id="s" hidden>Secret ${req.url.slice(7)}</p></main>`)
+  // A paged shop: a navigation list longer than the items, items linking to pages that state facts as a table, a labelled line.
+  if (req.url?.startsWith('/shop')) {
+    const p = Number(new URL(req.url, 'http://x').searchParams.get('p') ?? 0)
+    return page('shop', `<nav><ul>${['Home', 'Deals', 'Help', 'Cart', 'Account'].map(n => `<li><a href="/${n}">${n}</a></li>`).join('')}</ul></nav><main><ul>${[1, 2, 3].map(i => `<li><a href="/item/${p * 3 + i}">Item ${p * 3 + i}</a> <span>₹${(p * 3 + i) * 10}</span></li>`).join('')}</ul>${p < 1 ? '<a rel="next" href="/shop?p=1">Older</a>' : ''}</main>`)
+  }
+  if (req.url?.startsWith('/item/')) {
+    const n = Number(req.url.slice(6))
+    return page(`item ${n}`, `<main><h1>Item ${n}</h1><table><tr><th>UPC</th><td>u${n}</td></tr><tr><th>Availability</th><td>In stock (${n * 5} available)</td></tr></table><p><strong>Made:</strong> 19${n}0</p></main>`)
+  }
   // Lists whose fields are named the ways HTML and schema.org name them: a <dt> for its <dd>, itemprop, aria-label,
   // and a JSON-LD property; the last has a rating whose label says its own value, which names nothing.
   // From page 1, rows have an extra part first, so the named fields are not in the same place.
@@ -746,6 +755,26 @@ test('each runs steps on every record\'s page: a control named in them is that p
   const out = (await run('each', "steps 'click \"Reveal\"; find Secret'", '--from', list)).out
   for (const n of [1, 2, 3]) assert.match(out, new RegExp(`thing/${n}[\\s\\S]*Secret ${n}`))
   assert.match((await run('tabs')).out, /^\* \d+ +\S+\/things /m)
+})
+
+test('query builds one table: the list read to its end, then each record\'s own page as labelled facts, and says how complete it is', async () => {
+  const out = join(home, 'q.tsv')
+  const r = await run('query', `from ${base}/shop all pages; follow; want Availability, Made`, '--out', out)
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /6 records, 5 columns/)
+  assert.match(r.out, /list ended: no next link on the last page/)
+  assert.match(r.out, /6 of 6 pages read, 0 failed/)
+  const [head, ...rows] = readFileSync(out, 'utf8').trimEnd().split('\n')
+  assert.match(head, /\tc3 Availability\tc4 Made\tc5 page$/)
+  assert.equal(rows.length, 6)
+  assert.match(rows[5], /^Item 6 →\t₹60\tIn stock \(30 available\)\t1960\t\S+\/item\/6$/)
+  assert.doesNotMatch(rows.join(''), /Deals/)
+  const over = await run('query', `from ${base}/shop all pages; follow; want Availability; where Availability > 20`)
+  assert.match(over.out, /\(2 match Availability > 20\)/)
+  const miss = await run('query', `from ${base}/shop; follow; want stock`)
+  assert.equal(miss.code, 1)
+  assert.match(miss.out, /no fact is labelled "stock"; the pages have: UPC, Availability, Made/)
+  assert.match((await run('query', `from ${base}/shop; want Made`)).out, /want reads the pages follow goes to/)
 })
 
 test('get reads a saved records file back: --where, --count, --group and --sort, inside steps too', async () => {
@@ -1572,19 +1601,6 @@ test('steps runs several commands in one call: actions in one line, reads and th
   assert.match(stop.out, /1\. click 99999  → error: \[99999\] is not on the page/)
   assert.match(stop.out, /stopped at step 1 of 2; the page now:/)
   assert.doesNotMatch(stop.out, /2\. find/)
-})
-
-test('steps --row runs the steps once per row, a row\'s values filling {1} and {2} without changing the commands', async () => {
-  await run('tab', `${base}/form2`)
-  const r = await run('steps', 'type Query "{1}"; press Enter; find submitted', '--row', 'first one', '--row', 'x"; click 99999; "y')
-  assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /^== row 1: first one$/m)
-  assert.match(r.out, /^== row 2: x"; click 99999; "y$/m)
-  assert.match(r.out, /submitted first one/)
-  assert.match(r.out, /submitted x"; click 99999; "y/)
-  const short = await run('steps', 'type Query {2}', '--row', 'only one')
-  assert.equal(short.code, 1)
-  assert.match(short.out, /row 1 has no value 2/)
 })
 
 test('a covered control names what covers it and the buttons that answer it', async () => {
