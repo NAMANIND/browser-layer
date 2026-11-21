@@ -1,6 +1,6 @@
 # browser-layer — Query Mode (proposal)
 
-Status: proposal, 22 Nov 2026 · nothing built except two throwaway probes (§7) · goes with [DESIGN.md](DESIGN.md) and [PLAN.md](PLAN.md)
+Status: 22 Nov 2026 · first version of `query` built on branch `query-mode`, measured once (§7, probe 3) · goes with [DESIGN.md](DESIGN.md) and [PLAN.md](PLAN.md)
 
 ## 1. The question
 
@@ -86,7 +86,7 @@ operators, and an answer that carries coverage and provenance together.
 Each step starts with a failing test and reports numbers before and after (CLAUDE.md 7); stop at the first one that does not pay.
 
 1. **Ceiling** (§7): an oracle that returns the table a perfect engine would, to see what an agent costs when the engine is free.
-2. `query` for one static list with all pages and a detail follow, using `get --all` and `each --from`.
+2. ✅ (first version, §7) `query` for one list with all pages and a detail follow, using `get --all` and `each --from`.
 3. Coverage and provenance in the answer; `explain`.
 4. The offer in the answer of a list page.
 5. Live pages; the planner's choices.
@@ -127,6 +127,37 @@ measured either (the oracle's tables took about two minutes of plain HTTP to bui
 What it supports: the idea has a large upside when the query lands. What it does not: that an agent writes a good query unprompted
 (it did in 9 of 12 runs here, with the manual line at the top and a task that names its pages), or that an engine can match one
 table in general. Next is a real `query` on one static list (§6, step 2), judged against the same tasks.
+
+### Probe 3: the real `query` (22 Nov, branch `query-mode`)
+
+`query 'from <url> [all pages]; follow [<column>]; want <label>, …; where …'` (`src/query.ts`, handlers in `daemon.ts`). It reads the page's
+main list (the one with most records outside the navigation, aside, banner and footer landmarks) with `get --all`, follows each
+record's first address with `each`, reads each page's labelled facts (a table row headed by a header cell, a description list, a
+`Label: value` line), joins them, and says how complete each part was. Test failed first; the suite is 184 of 184 and `measure`
+reports every fact. `src/` 4,324 → 4,457 lines (`query.ts` 69, the handlers and the list pick in `daemon.ts`, a flag on header cells in
+`reader.ts`); it replaces the `steps --row` probe, which no agent chose.
+
+Local A/B on the same four tasks as probe 2 (haiku, 3 repeats; main's runs reused; $0.1 more):
+
+| | main | real `query` | oracle (probe 2) |
+|---|---|---|---|
+| steps | 12.75 | 9.83 (all 4 tasks lower; floor 16%) | 10.17 |
+| score | 0.92 | 0.92 | 0.96 |
+| input tokens | 259k | 204k (-21%, inside noise) | 291k |
+| cost | $0.0098 | $0.0084 (-14%, inside noise) | $0.0106 |
+| wall time | 129 s | 152 s (inside noise) | 71 s |
+| time-limit hits | 1 | 1 | 0 |
+
+Per task, steps: mystery-stock 4.3 → 1.3; quotes-century 10.7 → 9.7; books-stock 17.7 (one timeout) → 12.0; books-categories 18.3 → 16.3 (that
+list is the page's sidebar, which `query` leaves out as page frame, so it cannot answer it).
+
+Reading it:
+- A modest, consistent step saving, close to the oracle's overall. Cost, tokens and time do not clearly move.
+- **Not compared with Browser Use 1.0**: its CLI was not run here, so "beats code" is still untested.
+- The first query of a run usually missed: the agent put a list column (`Author`, `Price`, `Rating`) in `want`, which only names
+  page facts. The miss message lists the facts and the agent recovered in one call, but a call is what this is meant to save.
+  Next: let `want` name list columns too and list both in the miss message.
+- Small test: 12 runs per arm, four tasks, one model; one run per task cannot show effects of a few percent.
 
 ## 8. Sources
 
