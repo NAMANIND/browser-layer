@@ -25,7 +25,7 @@ Start here
                        step in full); the first error stops the rest. Many records, one call: names repeat across pages, refs do not:
                        steps 'tab <url1>; click "Details"; find "matrix" --urls; tab <url2>; click "Details"; find "matrix" --urls'
   steps '<cmd with {1} {2}>' --row 'a|b' --row 'c|d'   the same steps once per row, one answer per row: lookups that differ only by a value,
-                       never one call per value: steps 'pick Author "{1}"; pick Tag "{2}"; click Search; find quotes' --row 'Jane Austen|love' --row 'Bob Marley|love'
+                       never one call per value: steps 'type Name "{1}"; pick Size "{2}"; click Search; find results' --row 'Ada|Large' --row 'Bo|Small'
   read <ref> · find <text> · get <ref>   go deeper only where you need to
   --out <file>         a big result goes to a file; read it back: find <text> --in <file> · read <file> --lines a-b · get <file>
   Many pages, one call, never a shell loop: open --out f <url…> (static HTML, XML sitemaps, feeds), each --out f '<read>' <url…>
