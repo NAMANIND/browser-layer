@@ -89,7 +89,27 @@ and cannot show principles 2, 3 or 5.
 
 ### Result
 
-(filled in after the run)
+21 Nov 2026, branch `plans-probe`, Claude haiku, `bench/local` long set, `--repeats 3`, against `bfbf83a` (main), $0.2 in all.
+Tests: `steps --row` passes (failed first); `onboarding` passes with the new help line; the rest of the suite was not rerun.
+
+| | A: main | B: `--row`, help example was the task's own pairs | B2: same code, generic help example |
+|---|---|---|---|
+| long-quotes-pairs steps (3 runs) | 11, 7, 4 | 6, 4, 4 | 6, 5, 6 |
+| agents that used `--row` | n/a | 3 of 3 | 0 of 3 |
+| long-internet-a steps (3 runs) | 29, 34, 30 | 32, 27, 29 | not run |
+| score | 1.00 / 0.92 | 1.00 / 0.92 | 1.00 |
+
+Reading it:
+- **B is not evidence.** Its help example was the nine pairs of the task, so the agents copied it. That is a site case in the
+  manual (CLAUDE.md rule 4) and it was removed.
+- **With a generic example (B2) no agent used `--row`**, and steps went 7.3 to 5.7, inside A's own run-to-run spread (11, 7, 4).
+  Nothing here separates the arms.
+- **long-internet-a**: 31.0 against 29.3 steps, no agent used `--row` there either; its ten items are different tasks, not one
+  template over values.
+- Scores are identical. `compare.mjs`' standard errors are meaningless at 1 or 2 tasks.
+
+So the probe shows only that an agent copies a manual's example when it matches. It does not show that agents choose rows
+unprompted, and it does not show a gain. The plan layer is not supported or refuted yet.
 
 ## 6. Risks
 
