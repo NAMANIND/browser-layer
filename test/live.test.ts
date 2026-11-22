@@ -782,6 +782,14 @@ test('query builds one table: the list read to its end, then each record\'s own 
   assert.match((await run('query', `from ${base}/shop; want Made`)).out, /want reads the pages follow goes to/)
 })
 
+test('a page whose main list goes on over more pages offers query, and a last page or a page with no list does not', async () => {
+  assert.match((await run('tab', `${base}/shop`)).out, /query: the main list \(3 records\) goes on over more pages — query 'from \S+\/shop all pages; follow'/)
+  // A way on named as paging controls are named, as get --all finds it, is as good as rel=next.
+  assert.match((await run('tab', `${base}/more`)).out, /query: the main list/)
+  assert.doesNotMatch((await run('tab', `${base}/shop?p=1`)).out, /query: /)
+  assert.doesNotMatch((await run('tab', `${base}/form2`)).out, /query: /)
+})
+
 test('get reads a saved records file back: --where, --count, --group and --sort, inside steps too', async () => {
   const out = join(home, 'back.tsv')
   await run('get', ref((await run('tab', `${base}/pg?last=2&p=0`)).out, /list of \d+/), '--all', '--out', out)

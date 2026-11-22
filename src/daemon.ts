@@ -517,7 +517,19 @@ async function mapView(tab: Tab, snap?: Awaited<ReturnType<typeof snapshot>>, se
     : renderArrival(tree, origin, caps(), policy['render.mapFew'], policy['answer.headChars'], tab.seen)
   for (const [ref, whole] of now) tab.seen.map.set(ref, whole)
   if (!map.trim()) note = [note, 'no content yet: the page may still be loading; read again'].filter(Boolean).join('; ')
-  return `${await header(tab)}${note ? `  — ${note}` : ''}${settled ? `  — settled: ${settled}` : ''}\n${await blocked(tab, tree)}\n${map}`
+  return `${await header(tab)}${note ? `  — ${note}` : ''}${settled ? `  — settled: ${settled}` : ''}\n${await blocked(tab, tree)}\n${map}${await queryOffer(tab, tree, origin)}`
+}
+
+// Said where the agent decides, since a line in the manual was not read (docs/PLANS.md): a list that goes on over more
+// pages is one query, not a request per page.
+async function queryOffer(tab: Tab, tree: Node, origin: string): Promise<string> {
+  const list = mainList(tree, origin)
+  if (!list || list.rows < policy['data.minRepeats']) return ''
+  // The ways on that get --all presses: the page's own next link, or a control named as paging controls are.
+  const wayOn = await tab.page.evaluate(NEXT_PAGE).catch(() => undefined)
+    || withRefs(tree).some(n => (n.role === 'link' || n.role === 'button') && MORE.test((n.name ?? '').trim()))
+  if (!wayOn) return ''
+  return `\nquery: the main list (${list.rows} records) goes on over more pages — query 'from ${tab.page.url()} all pages; follow' gives all of it as one table, follow adding each record's own page`
 }
 
 // A dialog an action opened (a date picker, a list of suggestions) answers with what it holds when that is
@@ -1120,7 +1132,7 @@ async function addresses(c: Command): Promise<string[]> {
 // The list a query reads: the one with most records outside the parts that frame a page (WAI-ARIA landmarks for
 // navigation, the aside, the banner and the footer), which hold its menus and not its subject.
 const PAGE_FRAME = new Set(['navigation', 'complementary', 'banner', 'contentinfo'])
-function mainList(tree: Node, origin: string): Node | undefined {
+function mainList(tree: Node, origin: string): { n: Node; rows: number } | undefined {
   const lists: Node[] = []
   const walk = (n: Node) => {
     if (PAGE_FRAME.has(n.role ?? '')) return
@@ -1128,8 +1140,7 @@ function mainList(tree: Node, origin: string): Node | undefined {
     n.children?.forEach(walk)
   }
   walk(tree)
-  const size = (n: Node) => records(n, origin, caps()).rows.length
-  return lists.sort((a, b) => size(b) - size(a))[0]
+  return lists.map(n => ({ n, rows: records(n, origin, caps()).rows.length })).sort((a, b) => b.rows - a.rows)[0]
 }
 
 // What a command can act on: a box is checked (WAI-ARIA: it has a checked state), a field is typed into. Where a
@@ -1279,7 +1290,7 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
     try {
       current.set(c.session, l.tab.id)
       const { tree, origin } = await snapshot(l.tab)
-      const list = mainList(tree, origin)
+      const list = mainList(tree, origin)?.n
       if (!list) throw new Error(`no list or table on ${spec.from}: a query reads the page's main list`)
       const file = join(dir, 'list.tsv')
       const read = await run({ cmd: 'get', session: c.session, ref: String(list.ref), all: spec.all, urls: true, out: file })
