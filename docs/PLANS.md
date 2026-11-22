@@ -88,7 +88,7 @@ Each step starts with a failing test and reports numbers before and after (CLAUD
 1. **Ceiling** (§7): an oracle that returns the table a perfect engine would, to see what an agent costs when the engine is free.
 2. ✅ (first version, §7) `query` for one list with all pages and a detail follow, using `get --all` and `each --from`.
 3. Coverage and provenance in the answer; `explain`.
-4. The offer in the answer of a list page.
+4. ✅ The offer in the answer of a list page (built; its effect is not measurable on these tasks, §7).
 5. Live pages; the planner's choices.
 
 ## 7. Evidence so far
@@ -174,6 +174,27 @@ Reading it:
   chosen after the fact so only suggestive: 10.9 → 6.8 steps (-38%). books-categories, which it cannot answer (its list is the sidebar),
   carries both arms' time-limit runs and most of the noise.
 - Still no Browser Use 1.0 arm. The claim this proposal exists for, beating code, is untested.
+
+**Third run, with the offer in the answer of a list that goes on** (`fee1c67`, same four tasks, 3 repeats, $0.1):
+
+| | main | `query` | + `want` fix | + offer in the answer |
+|---|---|---|---|---|
+| steps | 12.75 | 9.83 | 10.42 | 10.58 |
+| input tokens | 259k | 204k | 183k | 201k |
+| cost | $0.0098 | $0.0084 | $0.0081 | $0.0079 |
+| score | 0.92 | 0.92 | 0.92 | 0.92 |
+
+- Against main, steps are -17% with all four tasks lower (standard error 0.48, floor 8%): the one comparison here that clears its floor. Tokens
+  (-22%) and cost (-19%) point the same way but do not clear theirs.
+- **The offer moved nothing**: steps +0.2 against the run without it. These tasks name their pages and the manual line already sat near the top, so
+  agents used `query` on three of the four tasks in every run, with or without it. The test of the offer is a task that does not name its pages, which
+  this set does not have. It stays because it costs a line only on a list that goes on, and it is the exception to DESIGN §1a (no command hints in
+  answers).
+- Reader time: `npm run measure` on main and on this branch, alternated three times, is equal within noise (flights 250-275 ms on both, amazon 133-176 against
+  137-169). Both are well above the 166 and 84 ms of the first run of the day.
+- **Wall times in every arm of these runs are not trustworthy**: bench browsers and four bench daemons that spun at about 90% CPU each
+  were left running (load average 7), so time and the time-limit hits (one per arm) are partly the machine. Steps, tokens, cost and score do not depend on it.
+- Still no Browser Use 1.0 arm: beating code is untested.
 
 ## 8. Sources
 
