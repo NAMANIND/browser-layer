@@ -159,6 +159,22 @@ Reading it:
   Next: let `want` name list columns too and list both in the miss message.
 - Small test: 12 runs per arm, four tasks, one model; one run per task cannot show effects of a few percent.
 
+**Second run, with `want` naming list columns and reporting unknown names instead of failing** (`48f9d28`, same four tasks, 3 repeats, $0.1):
+
+| | main | `query` | `query`, `want` fix |
+|---|---|---|---|
+| steps | 12.75 | 9.83 | 10.42 |
+| input tokens | 259k | 204k | 183k |
+| cost | $0.0098 | $0.0084 | $0.0081 |
+| score | 0.92 | 0.92 | 0.92 |
+
+- The fix fired (a `not found` note on 4 of 12 runs) but moved nothing measurable: against the first version steps are +0.6 (standard error
+  1.6), tokens and cost inside the floor. It stays, since it removes a refusal, not because it was shown to pay.
+- Against main, steps are -18% over the four tasks (floor 29%): three of four tasks lower, not significant. On the three tasks `query` can answer,
+  chosen after the fact so only suggestive: 10.9 → 6.8 steps (-38%). books-categories, which it cannot answer (its list is the sidebar),
+  carries both arms' time-limit runs and most of the noise.
+- Still no Browser Use 1.0 arm. The claim this proposal exists for, beating code, is untested.
+
 ## 8. Sources
 
 Hybrid Computer Use (arXiv 2610.41432); From Imperative to Declarative (arXiv 2510.04607); EPISTEME, tool-call intent (arXiv
