@@ -773,7 +773,12 @@ test('query builds one table: the list read to its end, then each record\'s own 
   assert.match(over.out, /\(2 match Availability > 20\)/)
   const miss = await run('query', `from ${base}/shop; follow; want stock`)
   assert.equal(miss.code, 1)
-  assert.match(miss.out, /no fact is labelled "stock"; the pages have: UPC, Availability, Made/)
+  assert.match(miss.out, /no fact is labelled "stock"; the pages have: UPC, Availability, Made; the list's columns: c1 "Item 1 →", c2 "₹10"/)
+  // A name that is neither a fact nor a column of the list does not stop the table: the list's own columns are in it.
+  const some = await run('query', `from ${base}/shop; follow; want c2, Availability, Nope`)
+  assert.equal(some.code, 0, some.out)
+  assert.match(some.out, /not found: Nope/)
+  assert.doesNotMatch(some.out, /not found: c2/)
   assert.match((await run('query', `from ${base}/shop; want Made`)).out, /want reads the pages follow goes to/)
 })
 

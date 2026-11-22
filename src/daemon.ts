@@ -1290,8 +1290,9 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
         await run({ cmd: 'each', session: c.session, file, cols: spec.via ? [spec.via] : undefined, steps: [{ cmd: 'facts', session: c.session }], out: pages })
         const read = readBulk(pages)
         const facts = new Map(read.filter(b => !failure(b)).map(b => [b.address, b.text.split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])]))
-        table = joined(table, facts, spec)
-        coverage += `; ${facts.size} of ${read.length} pages read, ${read.length - facts.size} failed`
+        const made = joined(table, facts, spec)
+        table = made.table
+        coverage += `; ${facts.size} of ${read.length} pages read, ${read.length - facts.size} failed${made.notFound.length ? `; not found: ${made.notFound.join(', ')}` : ''}`
       }
       return recordsView('query', table, { where: spec.where.length ? spec.where : undefined, out: c.out }, ` — ${coverage}`)
     } finally {

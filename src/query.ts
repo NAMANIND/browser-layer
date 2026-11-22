@@ -54,21 +54,28 @@ const URL_IN = /https?:\/\/[^\s]+/
 // The page a record leads to: the first address in its row, or in the column the query names.
 export const addressOf = (list: Records, row: string[], via?: string) => (via ? row[index(list, via)] : row.join('\t')).match(URL_IN)?.[0]
 
+const plain = (cell: string) => cell.replace(/\s*\(?https?:\/\/[^\s)]+\)?/g, '')
+
 // The table: the list's columns without their addresses, then each wanted label (all of them when none is named),
-// then the page the facts came from.
-export function joined(list: Records, pages: Map<string, [string, string][]>, spec: Spec): Records {
+// then the page the facts came from. A wanted name that is neither a fact nor a column of the list is reported, not
+// fatal: the list's own columns are in the table, and a name the agent meant for one of them is still answered.
+// Only when nothing asked for exists is it an error, naming what does.
+export function joined(list: Records, pages: Map<string, [string, string][]>, spec: Spec): { table: Records; notFound: string[] } {
   const seen = [...new Set([...pages.values()].flatMap(f => f.map(([l]) => l)))]
-  const labels = spec.want.length ? [...new Set(spec.want.flatMap(w => {
-    const hit = seen.filter(l => l.toLowerCase().includes(w.toLowerCase()))
-    if (!hit.length) throw new Error(`no fact is labelled "${w}"; the pages have: ${seen.slice(0, 20).join(', ')}`)
-    return hit
-  }))] : seen
+  const inList = (w: string) => { try { return index(list, w) >= 0 } catch { return false } }
+  const facts = (w: string) => seen.filter(l => l.toLowerCase().includes(w.toLowerCase()))
+  const found = spec.want.filter(w => inList(w) || facts(w).length)
+  if (spec.want.length && !found.length) {
+    const columns = list.columns.map((c, i) => `${c}${list.names[i] ? ` ${list.names[i]}` : ''} "${plain(list.rows[0]?.[i] ?? '')}"`)
+    throw new Error(`no fact is labelled "${spec.want[0]}"; the pages have: ${seen.slice(0, 20).join(', ')}; the list's columns: ${columns.join(', ')}`)
+  }
+  const labels = spec.want.length ? [...new Set(found.flatMap(facts))] : seen
   const names = [...list.names, ...labels, 'page']
   const columns = names.map((_, i) => `c${i + 1}`)
   const rows = list.rows.map(row => {
     const page = addressOf(list, row, spec.via) ?? ''
-    const facts = new Map(pages.get(page))
-    return [...row.map(cell => cell.replace(/\s*\(?https?:\/\/[^\s)]+\)?/g, '')), ...labels.map(l => facts.get(l) ?? ''), page]
+    const byLabel = new Map(pages.get(page))
+    return [...row.map(plain), ...labels.map(l => byLabel.get(l) ?? ''), page]
   })
-  return { columns, names, rows }
+  return { table: { columns, names, rows }, notFound: spec.want.filter(w => !found.includes(w)) }
 }
