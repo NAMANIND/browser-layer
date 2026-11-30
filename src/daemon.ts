@@ -1,14 +1,16 @@
 // The background process that keeps live tabs alive between CLI calls.
 // It owns one headless Chrome, a persistent profile, and a socket the CLI talks to.
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Dialog, type Page, type Request, type Route } from 'playwright-core'
 import { isTracker } from './trackers.js'
 import { findBrowser } from './browser.js'
 import { ceiling, home, loadJar, saveJar, type Cookie } from './session.js'
 import { COLLECTIONS, LANDMARKS, humanCheck, isTrigger, newRefs, readTree, withRefs, type Node, type Refs } from './reader.js'
-import { bounded, bulkAnswer, bulkRun, diffLines, findRef, goneLines, itemsLine, paginate, renderArrival, renderMap, renderText, searchLines, sliceLines, type Bulk } from './render.js'
+import { bounded, bulkAnswer, bulkRun, diffLines, failure, findRef, goneLines, itemsLine, paginate, renderArrival, readBulk, renderMap, renderText, searchLines, sliceLines, type Bulk } from './render.js'
+import { addressOf, factsOf, joined, parseSpec } from './query.js'
 import { call, drag, fill, heldBy, isChecked, isFileInput, pick, pointer, setFiles, submit, wheel, type Pointer, type Target } from './act.js'
 import { fromTsv, group, query, records, toTsv, where, type Query, type Records } from './data.js'
 import { pidPath, ping, socketPath, VERSION } from './client.js'
@@ -167,7 +169,7 @@ export type Command = {
 } & Query
 
 // Commands that only read a page, for the shorter time limit.
-const READS = new Set(['read', 'map', 'find', 'get', 'screenshot', 'net', 'tabs', 'status', 'cookies', 'storage'])
+const READS = new Set(['read', 'map', 'find', 'get', 'facts', 'screenshot', 'net', 'tabs', 'status', 'cookies', 'storage'])
 
 // Tab ids are unique across the daemon; each session (one agent, one task) has its own current tab.
 const tabs = new Map<number, Tab>()
@@ -515,7 +517,19 @@ async function mapView(tab: Tab, snap?: Awaited<ReturnType<typeof snapshot>>, se
     : renderArrival(tree, origin, caps(), policy['render.mapFew'], policy['answer.headChars'], tab.seen)
   for (const [ref, whole] of now) tab.seen.map.set(ref, whole)
   if (!map.trim()) note = [note, 'no content yet: the page may still be loading; read again'].filter(Boolean).join('; ')
-  return `${await header(tab)}${note ? `  — ${note}` : ''}${settled ? `  — settled: ${settled}` : ''}\n${await blocked(tab, tree)}\n${map}`
+  return `${await header(tab)}${note ? `  — ${note}` : ''}${settled ? `  — settled: ${settled}` : ''}\n${await blocked(tab, tree)}\n${map}${await queryOffer(tab, tree, origin)}`
+}
+
+// Said where the agent decides, since a line in the manual was not read (docs/PLANS.md): a list that goes on over more
+// pages is one query, not a request per page.
+async function queryOffer(tab: Tab, tree: Node, origin: string): Promise<string> {
+  const list = mainList(tree, origin)
+  if (!list || list.rows < policy['data.minRepeats']) return ''
+  // The ways on that get --all presses: the page's own next link, or a control named as paging controls are.
+  const wayOn = await tab.page.evaluate(NEXT_PAGE).catch(() => undefined)
+    || withRefs(tree).some(n => (n.role === 'link' || n.role === 'button') && MORE.test((n.name ?? '').trim()))
+  if (!wayOn) return ''
+  return `\nquery: the main list (${list.rows} records) goes on over more pages — query 'from ${tab.page.url()} all pages; follow' gives all of it as one table, follow adding each record's own page`
 }
 
 // A dialog an action opened (a date picker, a list of suggestions) answers with what it holds when that is
@@ -640,8 +654,8 @@ function changedCollections(snap: Awaited<ReturnType<typeof snapshot>>, added: s
   return { found: moved(snap.tree), lines }
 }
 
-async function changes(tab: Tab, settled = ''): Promise<string> {
-  const snap = await snapshot(tab)
+async function changes(tab: Tab, settled = '', read?: Awaited<ReturnType<typeof snapshot>>): Promise<string> {
+  const snap = read ?? await snapshot(tab)
   const before = tab.shown.get(contextOf(snap.text))
   if (!before || before.doc !== tab.doc) return contextOf(snap.text) === 'page' ? mapView(tab, snap, settled) : openedView(tab, snap, settled)
   const { removed, added } = diffLines(before.text.split('\n'), snap.text.split('\n'))
@@ -1115,6 +1129,20 @@ async function addresses(c: Command): Promise<string[]> {
   return [...new Set(found)]
 }
 
+// The list a query reads: the one with most records outside the parts that frame a page (WAI-ARIA landmarks for
+// navigation, the aside, the banner and the footer), which hold its menus and not its subject.
+const PAGE_FRAME = new Set(['navigation', 'complementary', 'banner', 'contentinfo'])
+function mainList(tree: Node, origin: string): { n: Node; rows: number } | undefined {
+  const lists: Node[] = []
+  const walk = (n: Node) => {
+    if (PAGE_FRAME.has(n.role ?? '')) return
+    if (n.ref && ['list', 'table', 'grid', 'treegrid'].includes(n.role ?? '')) lists.push(n)
+    n.children?.forEach(walk)
+  }
+  walk(tree)
+  return lists.map(n => ({ n, rows: records(n, origin, caps()).rows.length })).sort((a, b) => b.rows - a.rows)[0]
+}
+
 // What a command can act on: a box is checked (WAI-ARIA: it has a checked state), a field is typed into. Where a
 // control of that kind matches the name, the command means one of those, whatever else is named so; a click can act
 // on anything, so among equals it asks which.
@@ -1245,6 +1273,44 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
     const all = results.map(r => r.page)
     run.finish(all)
     return bulkAnswer('each', all, c.out!, policy, run.kept.size)
+  },
+  // facts: what the current page states as label and value; query reads each record's page with it, through each.
+  async facts(c) {
+    const { tree, origin, text } = await snapshot(need(c.session))
+    const cell = (n: Node) => renderText({ block: true, children: n.children }, origin, caps()).replace(/\n/g, ' · ')
+    return factsOf(tree, cell, text.split('\n')).map(([label, value]) => `${label}\t${value}`).join('\n')
+  },
+  // query (docs/PLANS.md): one table from a page's main list, read to its end, and from each record's own page. The
+  // operators are get --all and each; the answer says how complete each part was.
+  async query(c) {
+    const spec = parseSpec(c.text ?? '')
+    const was = current.get(c.session)
+    const l = await loadTab(c.session, spec.from, true)
+    const dir = mkdtempSync(join(tmpdir(), 'bl-query-'))
+    try {
+      current.set(c.session, l.tab.id)
+      const { tree, origin } = await snapshot(l.tab)
+      const list = mainList(tree, origin)?.n
+      if (!list) throw new Error(`no list or table on ${spec.from}: a query reads the page's main list`)
+      const file = join(dir, 'list.tsv')
+      const read = await run({ cmd: 'get', session: c.session, ref: String(list.ref), all: spec.all, urls: true, out: file })
+      let table = fromTsv(readFileSync(file, 'utf8'))
+      let coverage = `list ${spec.all ? /(ended|stopped|not shown to be complete|all this page shows)[^\n]*/.exec(read)?.[0] ?? 'not shown to be complete' : 'first page only'}`
+      if (spec.follow) {
+        const pages = join(dir, 'pages.txt')
+        await run({ cmd: 'each', session: c.session, file, cols: spec.via ? [spec.via] : undefined, steps: [{ cmd: 'facts', session: c.session }], out: pages })
+        const read = readBulk(pages)
+        const facts = new Map(read.filter(b => !failure(b)).map(b => [b.address, b.text.split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])]))
+        const made = joined(table, facts, spec)
+        table = made.table
+        coverage += `; ${facts.size} of ${read.length} pages read, ${read.length - facts.size} failed${made.notFound.length ? `; not found: ${made.notFound.join(', ')}` : ''}`
+      }
+      return recordsView('query', table, { where: spec.where.length ? spec.where : undefined, out: c.out }, ` — ${coverage}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      if (was !== undefined && tabs.has(was)) current.set(c.session, was)
+      if (l.fresh) await l.tab.page.close().catch(() => {})
+    }
   },
   async tabs(c) {
     // The session's activity map: its tabs, most recently used first.
@@ -1456,9 +1522,15 @@ const COMMANDS: Record<string, (c: Command) => Promise<string>> = {
     const end = Date.now() + policy['wait.timeoutMs']
     // Matched as find matches: letter case and runs of whitespace do not matter.
     const plain = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
-    while (plain((await snapshot(tab)).text).includes(plain(c.text)) === !!c.gone) {
+    const met = (text: string) => plain(text).includes(plain(c.text!)) !== !!c.gone
+    let snap = await snapshot(tab)
+    // Already so: nothing was waited for, so the read just taken is the answer. A page that was still moving, or
+    // that has a dialog, a download or a pop-up to report, goes the long way below.
+    if (met(snap.text) && !tab.dialog && !tab.downloads.length && !tab.saving.length && !tab.opened.length && !caused(tab)) return changes(tab, '', snap)
+    while (!met(snap.text)) {
       if (Date.now() > end) throw new Error(`"${c.text}" ${c.gone ? 'is still on the page' : 'did not appear'} after ${policy['wait.timeoutMs']} ms`)
       await sleep(250)
+      snap = await snapshot(tab)
     }
     return answer(tab)
   },

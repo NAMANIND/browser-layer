@@ -125,7 +125,7 @@ const sortKey = (v: string) =>
 export type Query = { sort?: string; desc?: boolean; limit?: number; cols?: string[]; urls?: boolean; where?: string[]; count?: boolean; group?: string }
 
 // A column is named by its id (c3) or, in a table, by its header text.
-function index(data: Records, c: string) {
+export function index(data: Records, c: string) {
   const i = data.columns.indexOf(c) >= 0 ? data.columns.indexOf(c) : data.names.findIndex(n => n && n.toLowerCase() === c.toLowerCase())
   if (i < 0) throw new Error(`no column "${c}"; columns are ${data.columns.map((id, k) => (data.names[k] ? `${id} (${data.names[k]})` : id)).join(', ')}`)
   return i

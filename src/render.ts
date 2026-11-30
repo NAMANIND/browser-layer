@@ -330,7 +330,7 @@ export function sliceLines(file: string, content: string, from: number, to: numb
 // that begins with `== ` gets a leading space so `rg -n '^== '` finds pages and only pages.
 export type Bulk = { address: string; status?: number; error?: string; title: string; text: string }
 
-const failure = (b: Bulk) => b.error ?? (b.status !== undefined && b.status >= 400 ? `HTTP ${b.status}` : undefined)
+export const failure = (b: Bulk) => b.error ?? (b.status !== undefined && b.status >= 400 ? `HTTP ${b.status}` : undefined)
 const linesOf = (b: Bulk, max: number) => (b.text ? bounded(b.text, max).split('\n') : [])
 
 const bulkPage = (b: Bulk, max: number) => {
@@ -341,7 +341,7 @@ const bulkPage = (b: Bulk, max: number) => {
 export const bulkFile = (pages: Bulk[], max: number) => `${pages.map(b => bulkPage(b, max)).join('\n')}\n`
 
 // The pages a bulk file holds, as they were written.
-function readBulk(file: string): Bulk[] {
+export function readBulk(file: string): Bulk[] {
   const pages: Bulk[] = []
   const lines: string[][] = []
   for (const line of readFileSync(file, 'utf8').replace(/\n$/, '').split('\n')) {

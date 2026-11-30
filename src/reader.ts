@@ -31,9 +31,10 @@ export type Node = {
   // HTML description lists: a <dd> is the value of the <dt>s before it, which are its term; a <dt> is '' here, a
   // name and no value. The term is the field's name and identity.
   term?: string
-  // A table cell (HTML table model); header marks a column header cell.
+  // A table cell (HTML table model); header marks a column header cell, rowHeader one that heads its row.
   cell?: boolean
   header?: boolean
+  rowHeader?: boolean
   // One of several siblings with the same element signature and parts: a record in a collection the page
   // did not mark up as a list (§4.5). Records are addressable; they do not change how the page reads.
   record?: boolean
@@ -364,7 +365,7 @@ export async function readTree(cdp: CDPSession, refs: Refs, limits: Limits, fram
     // Collections get refs so the agent can ask for their records.
     if (COLLECTIONS.has(role)) return [{ ref: refFor(backendNodeId[i], as(role)), role, block: true, children }]
     if (ROWS.has(role)) return [{ row: true, block: true, children }]
-    if (CELLS.has(role)) return [{ cell: true, header: role === 'columnheader', block: true, key, label: labelOf(d, i, false, children), children }]
+    if (CELLS.has(role)) return [{ cell: true, header: role === 'columnheader', rowHeader: role === 'rowheader', block: true, key, label: labelOf(d, i, false, children), children }]
     // An element made clickable by a script, with no role and no controls inside: the page never says it is
     // a button, but it acts as one. It gets a ref, named by its text.
     const plain = !role || role === 'generic' || role === 'none' || role === 'image' || role === 'StaticText'
