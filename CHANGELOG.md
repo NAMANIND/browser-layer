@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (on main, after 0.1.5)
+## 0.1.6
 
 - **`query`.** `query 'from <url> [all pages]; follow; want <label>, …; where …'` reads a page's main list to its end,
   follows each record's own page, and answers with one table and how complete it is.
