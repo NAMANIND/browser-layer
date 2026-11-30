@@ -1,14 +1,58 @@
 # browser-layer
 
-A terminal browser for AI agents. A page comes back as a short text map of its regions and controls,
-every action answers with what changed, and lists and tables come back as records. The agent reads
-text: no screenshots, no DOM dumps.
+Agents that drive a browser pay for it on every step: a screenshot, or a whole-page dump, read again after each click.
+browser-layer gives the agent a short text map of the page and answers each action with only what changed, so the same
+task takes fewer tokens and fewer steps.
 
-## Benchmark
+- **A numbered text map of every page.** Regions, fields, actions, lists and links, each with a number. The agent
+  reads text and acts by number or by name: no screenshots, no DOM dumps.
+- **Every action answers with what changed.** That answer is the new state; the agent reads nothing after it.
+- **Lists and tables as records.** `get --all` follows a list to its end and says how it ended; `query` builds one
+  table from a list and each record's own page, and says how complete it is.
+- **Many pages in one call.** `tab`, `each` and `open` take several addresses and fetch them in parallel.
+- **Your own Chrome, if you want it.** You sign in yourself (`login`), or the agent works in tabs of its own inside
+  the Chrome you already use (`attach`, `adopt`).
+- **Any agent.** A command-line tool for anything with a shell, one MCP tool for the rest, and one manual:
+  `browser-layer help` and the agent skill are the same text.
 
-Eight end-to-end tasks (six web apps plus Hacker News and GitHub): the same agent, model, prompt
-and task for each tool, with only the browser CLI changing. Every answer is checked against ground
-truth.
+It drives the Chrome, Edge or Chromium you already have, on macOS, Linux or Windows. It is open source (Apache-2.0), says it
+is automated, and reports `blocked:` when a site refuses it; it does not evade bot detection.
+
+```bash
+npm install -g browser-layer     # Node.js 22 or newer
+npx skills add NAMANIND/browser-layer    # teach Claude Code, Codex, Cursor
+browser-layer tab news.ycombinator.com
+```
+
+## Benchmarks
+
+Same agent, same prompts, same checks; only the browser tool changes. One agent family, small fixture and local sites:
+these show a pattern, not a general result. Method, tasks, raw rows and every rerun: [bench/RESULTS.md](bench/RESULTS.md).
+
+**Against Browser Use 1.0 CLI** (current `browser-harness` 0.1.15), Claude Code with Haiku, 14 tasks, 5 runs each,
+140 runs, 30 Nov 2026:
+
+| | browser-layer | Browser Use 1.0 |
+|---|---|---|
+| Runs passed | 69/70 | 70/70 |
+| Tokens | **4.06M** | 7.78M |
+| Steps | **328** | 521 |
+| Time | **21.3 min** | 29.0 min |
+| Cost | **$0.19** | $0.32 |
+
+Browser Use writes Python against the browser; browser-layer takes commands only. The guard that holds both to driving the
+page refused 92 of Browser Use's calls and 21 of ours, and a refused call counts as a step, so part of the step gap is the guard.
+
+**Where Browser Use is ahead.** On two long open-web tasks (browser-layer 0.1.5, run on Codex, 2 runs each) Browser Use won
+one outright: on bu2-178 it took 50 to 64 steps and 3.2M to 3.7M input tokens against our 195 to 202 steps and 18M to 20M,
+and scored higher. Its agent fetched many pages in one script; ours opened them one at a time. That run was not repeated on
+the current build, and `query` was built for this case but has not been measured against Browser Use.
+It also sells a cloud with stealth and CAPTCHA handling; browser-layer has neither.
+
+**Against agent-browser and Playwright CLI.** With Claude Code (Sonnet) on ten small scenarios, 3 runs each
+(browser-layer 0.1.4, 12 Nov): browser-layer 30/30 with 5.80M tokens and 127 steps; Browser Use 1.0.0 30/30 with 5.92M
+and 121; agent-browser 0.41.0 30/30 with 8.80M and 196. Level with Browser Use, a third fewer tokens than agent-browser.
+On eight end-to-end tasks with cursor-agent (one run each; three tasks rerun after two fixes, first run in RESULTS.md):
 
 | | browser-layer | agent-browser 0.41.0 | playwright-cli 0.1.22 |
 |---|---|---|---|
@@ -17,92 +61,6 @@ truth.
 | Steps | **47** | 64 | 83 |
 | Time | **3.2 min** | 5.8 min | 4.9 min |
 
-browser-layer used about half the tokens of either and the fewest steps, and was the cheapest on
-7 of 8 tasks.
-
-![Tokens per task: browser-layer, agent-browser, playwright-cli](https://raw.githubusercontent.com/NAMANIND/browser-layer/main/bench/charts/three-tools-tokens.png)
-
-Agent: cursor-agent with `claude-sonnet-5-thinking-high`, one run per tool per task. The browser-layer numbers include a rerun of three tasks (orders, shop, flights) after two defects the first run's transcripts showed were fixed; the first run was 1.26M tokens, 56 steps and cheapest on 6 of 8 tasks. Both runs are in [bench/RESULTS.md](bench/RESULTS.md). Tasks, runner,
-raw data and method: [github.com/NAMANIND/browser-layer](https://github.com/NAMANIND/browser-layer/blob/main/bench/RESULTS.md).
-
-### Against Browser Use 1.0 CLI
-
-Browser Use writes Python against the browser; browser-layer takes commands only. Every comparison below is against
-Browser Use 1.0.0 (September), not the current 1.0.8, and none has been repeated since. Each used a text guard on the
-agent's commands (not a sandbox); details in [bench/RESULTS.md](bench/RESULTS.md).
-
-**Ten small scenarios, Claude Code (Sonnet), 3 runs each, browser-layer 0.1.4:**
-
-| | browser-layer | Browser Use 1.0 | agent-browser 0.41.0 |
-|---|---|---|---|
-| Runs passed | 30/30 | 30/30 | 30/30 |
-| Tokens | 5.80M | 5.92M | 8.80M |
-| Steps | 127 | 121 | 196 |
-| Time | 7.3 min | 8.3 min | 9.3 min |
-| Cost | $2.51 | $2.91 | $3.28 |
-
-Level with Browser Use on tokens and steps, and a third fewer than agent-browser.
-
-**The same ten scenarios plus four list tasks, Claude Code (Haiku), 5 runs each, 140 runs:** browser-layer 69/70 passed,
-Browser Use 69/70. browser-layer used 4.02M tokens against 6.93M, 342 steps against 490, 20.5 minutes against 25.9, and
-$0.19 against $0.29. On the four list tasks the two were close. One scenario (login) was rerun after a bug fix we made;
-the first run of it failed 0 of 5.
-
-**Long open-web tasks, where Browser Use was ahead.** On two open-web tasks (browser-layer 0.1.5, 2 runs each), Browser Use
-won one outright: on bu2-178 it took 50 to 64 steps and 3.2M to 3.7M input tokens against our 195 to 202 steps and 18M to
-20M, and scored higher. The other task tied on score. Browser Use's agent fetched many pages in one script; ours opened them
-one at a time, and the batch commands that would do it were barely used. Two tasks and two runs are too few to say more
-than that.
-
-Small fixture sites, one agent family, medians of 3 to 5 runs: these show a pattern, not a general result.
-
-## What's new in 0.1.6
-
-- **`wait` is quicker.** When the text is already on the page, `wait` answers from the read it just took instead of
-  settling and reading again: about 80 to 120 ms where it took 500 to 850 ms.
-
-## What's new in 0.1.5
-
-- **A list to its end.** `get --all` follows a list's next link, its "Load more" control or its scroll until the list
-  ends, and says how it ended. Saved with `--out`, `get <file>` reads it back with `--where`, `--count`, `--group`
-  and `--sort`; columns are named by what the page calls them, and `--where` compares dates as dates.
-- **Read a saved answer back with the tool.** `find <text> --in <file>` and `read <file> --lines a-b`.
-- **Long jobs carry on.** `each --out` and `open --out` write as pages finish and pick up where they stopped when run
-  again; `each` can run `steps` on every page. `status` says where a session stands, and a session's tabs come back
-  after the browser dies.
-- **`browser-layer mcp`.** One MCP tool for agents without a shell.
-- **`adopt`.** Attached to your own Chrome, `adopt` lists your tabs and `adopt <n>` takes one: it keeps its pictures
-  and animations, and `close` and `stop` leave it open.
-- **`viewport`.** Set a tab's layout size or a phone profile.
-- **More controls found.** A box the page marks clickable, and an element in the tab order, get a ref.
-- **Steadier reads.** A page an action opens is settled from its own arrival, pictures and fonts no longer hold a
-  page, a page still being made is waited for, and a failed action answers with what changed.
-- **Removed:** `do`, `verbs` and the plain-HTTP form commands. A form is filled in a live tab (`type`, `pick`,
-  `submit`). `open` stays for static pages.
-
-## What's new in 0.1.4
-
-- **Many pages in one call.** `tab <url…>` opens several pages at once and answers with each map.
-  `each '<read>' <url…>` runs one read (`find`, `read`, `get`, `eval`…) on every page and answers once per page.
-  `open <url…>` fetches plain pages in parallel. With `--out <file>` each page is written under a `== address`
-  line, so one `rg -n` or `sed -n` works across all of them.
-- **Sitemaps and feeds as data.** An XML sitemap or feed is read one record per line, not as one long run of text.
-  No line of a saved `--out` file is longer than 2,000 characters.
-- **One ceiling for every answer.** An answer over 20,000 characters is saved whole to `<home>/results/` and the
-  reply gives its first 4,000 with how to read the rest. A result saved with `--out` shows its first 1,500
-  characters. `read --full` folds regions already shown in the tab.
-- **Shorter answers.** The tab line (address and title) appears only when it changed, command hints and the
-  footer's link lists are gone, and a repeated call that gets the same answer says so.
-- **Agents side by side.** Each `--session` has its own command queue, so agents do not wait on each other.
-  `stop` in a named session closes only that session's tabs, `close --all` closes all of them in one call,
-  and a session idle for 15 minutes loses its tabs when another session runs. A session keeps at most 8 tabs (the
-  least recently used closes), and its tabs come back when the browser dies; `status` says where a session stands.
-- **More controls found.** Date, time and colour inputs, contenteditable editors, hover targets and scrollers
-  now get a ref.
-- **Steadier daemon.** The client waits for a daemon that is still starting Chrome, a command is not sent
-  again when the daemon died while running it (a click or submit could have run twice), and a request it cannot
-  parse no longer crashes it.
-- **One manual.** `browser-layer help` and the agent skill (`SKILL.md`) are the same text, so an agent reads it once.
 
 ## Install
 
@@ -154,6 +112,7 @@ browser-layer click "Search"                  # a control by ref or by name
 browser-layer steps 'type 15 Pune --enter; click "Search"'   # several steps in one call
 browser-layer read 231                        # one region in full
 browser-layer get 233 --sort c11 --limit 3    # a list or table as records (TSV)
+browser-layer query 'from https://shop.example/tools all pages; follow; want Availability'   # one table from a list and its records' pages
 browser-layer net                             # the API calls the page made
 browser-layer stop
 ```

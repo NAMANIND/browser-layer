@@ -214,3 +214,47 @@ the lead on Haiku is in steps and tokens, which this run does not explain furthe
 
 Caveats: one fixture site per scenario, answers exact; Haiku only; the guard is a text filter; 5 runs each, so ranges are shown. Spend: about $0.52
 of the $3 (140 runs $0.48, the login rerun and a smoke test the rest) (runs under half a cent each with Bash and Read only, a small system prompt).
+
+### Head to head on Haiku, again on the current Browser Use (30 Nov 2026, browser-layer `1e47132`)
+
+The 12 Nov Haiku run repeated with the build on `main` (0.1.6 plus `query`) and Browser Use's current CLI, `browser-harness` 0.1.15
+(installed in an isolated folder; the 12 Nov run used 0.1.13). Same 14 tasks, same guard, same prompts, 5 runs per tool per task,
+140 runs, concurrency 2, $0.51 in all. Rows: `results/final-haiku.jsonl`. Run: `node --import <tsx> bench/agents/run.mjs --runner claude
+--model haiku --tools browser-layer,browser-harness --reps 5 --concurrency 2 --tasks <the 14> --out results/final-haiku.jsonl`.
+
+| | browser-layer | Browser Use 1.0 CLI (0.1.15) |
+|---|---|---|
+| Runs passed | 69/70 | 70/70 |
+| Tokens (all runs) | **4.06M** | 7.78M |
+| Steps | **328** | 521 |
+| Time | **21.3 min** | 29.0 min |
+| Cost | **$0.19** | $0.32 |
+
+| Task | browser-layer | Browser Use |
+|---|---|---|
+| controlled/login | 5/5 · 3 steps · 37k · 10 s | 5/5 · 6 · 84k · 14 s |
+| controlled/shop-filter | 5/5 · 3 · 37k · 9 s | 5/5 · 3 · 44k · 12 s |
+| controlled/todos | 5/5 · 3 · 37k · 12 s | 5/5 · 7 · 105k · 28 s |
+| scroll/scroll-bottom | 5/5 · 2 · 27k · 8 s | 5/5 · 5 · 70k · 14 s |
+| scroll/load-more | 5/5 · 4 · 49k · 17 s | 5/5 · 7 · 100k · 25 s |
+| dynamic/wait-for-value | 5/5 · 3 · 37k · 12 s | 5/5 · 7 · 84k · 15 s |
+| dynamic/poll-status | 5/5 · 3 · 37k · 12 s | 5/5 · 7 · 97k · 25 s |
+| hard/multi-step-form | 5/5 · 6 · 71k · 21 s | 5/5 · 14 · 233k · 41 s |
+| hard/paginated-search | 4/5 · 10 · 126k · 32 s | 5/5 · 10 · 158k · 35 s |
+| hard/modal-trap | 5/5 · 5 · 59k · 20 s | 5/5 · 11 · 179k · 35 s |
+| orders-pending | 5/5 · 6 · 79k · 20 s | 5/5 · 6 · 92k · 32 s |
+| orders-top | 5/5 · 5 · 68k · 25 s | 5/5 · 6 · 88k · 25 s |
+| catalog-backorder | 5/5 · 4 · 48k · 21 s | 5/5 · 6 · 86k · 19 s |
+| catalog-priciest | 5/5 · 6 · 75k · 23 s | 5/5 · 5 · 73k · 14 s |
+
+(Cells: passes · median steps · median tokens · median time.)
+
+**Finding.** Ahead of Browser Use on cost, level to slightly behind on score: browser-layer used 1.9× fewer tokens, 1.6× fewer
+steps, 27% less time and 40% less money, and failed one run in 70 to its none (paginated-search #3 ended without an answer). Medians
+are lower or level on 13 of 14 tasks; catalog-priciest is the exception (6 steps against 5, 14 s against 23).
+
+Caveats. The guard refused 92 of Browser Use's calls against 21 of ours, and a refused call counts as a step; the agent was
+steering a Python-on-stdin CLI through a text filter written for it, so part of its step count is the guard (the 12 Nov run had 53
+against 35). Haiku only, small fixture and local sites, one run set. Against the 12 Nov run Browser Use got worse
+(6.93M to 7.78M tokens), browser-layer did not (3.97M to 4.06M, same tasks). The long open-web tasks (bu2-163, bu2-178), where
+Browser Use was ahead on 0.1.5, were not rerun: that harness needs Codex, which is not on this machine.
