@@ -22,25 +22,39 @@ browser-layer used about half the tokens of either and the fewest steps, and was
 
 ![Tokens per task: browser-layer, agent-browser, playwright-cli](https://raw.githubusercontent.com/NAMANIND/browser-layer/main/bench/charts/three-tools-tokens.png)
 
-Agent: cursor-agent with `claude-sonnet-5-thinking-high`, one run per tool per task. Tasks, runner,
+Agent: cursor-agent with `claude-sonnet-5-thinking-high`, one run per tool per task. The browser-layer numbers include a rerun of three tasks (orders, shop, flights) after two defects the first run's transcripts showed were fixed; the first run was 1.26M tokens, 56 steps and cheapest on 6 of 8 tasks. Both runs are in [bench/RESULTS.md](bench/RESULTS.md). Tasks, runner,
 raw data and method: [github.com/NAMANIND/browser-layer](https://github.com/NAMANIND/browser-layer/blob/main/bench/RESULTS.md).
 
 ### Against Browser Use 1.0 CLI
 
-On 50 open-web tasks from BU Bench V2.1 that were never used while tuning, run by the same agent (Codex,
-gpt-6-luna) and scored by the same judge, one run per task and tool, 5 tasks at a time:
+Browser Use writes Python against the browser; browser-layer takes commands only. Every comparison below is against
+Browser Use 1.0.0 (September), not the current 1.0.8, and none has been repeated since. Each used a text guard on the
+agent's commands (not a sandbox); details in [bench/RESULTS.md](bench/RESULTS.md).
 
-| | browser-layer 0.1.4 | Browser Use 1.0 CLI |
-|---|---|---|
-| Mean score | 0.404 | 0.408 |
-| Minutes per task | 6.4 | 5.5 |
-| Steps per task | 44.3 | 41.0 |
-| Cost per task at list price | $0.42 | $0.47 |
-| Timeouts | 1 | 1 |
+**Ten small scenarios, Claude Code (Sonnet), 3 runs each, browser-layer 0.1.4:**
 
-Paired by task, no metric differs beyond chance (95% intervals include zero): the two tools are level on score,
-with browser-layer 11% cheaper and 16% slower in total, both inside the noise at 50 tasks. Many of these tasks
-hit sites that block automated browsers, which lowers both scores.
+| | browser-layer | Browser Use 1.0 | agent-browser 0.41.0 |
+|---|---|---|---|
+| Runs passed | 30/30 | 30/30 | 30/30 |
+| Tokens | 5.80M | 5.92M | 8.80M |
+| Steps | 127 | 121 | 196 |
+| Time | 7.3 min | 8.3 min | 9.3 min |
+| Cost | $2.51 | $2.91 | $3.28 |
+
+Level with Browser Use on tokens and steps, and a third fewer than agent-browser.
+
+**The same ten scenarios plus four list tasks, Claude Code (Haiku), 5 runs each, 140 runs:** browser-layer 69/70 passed,
+Browser Use 69/70. browser-layer used 4.02M tokens against 6.93M, 342 steps against 490, 20.5 minutes against 25.9, and
+$0.19 against $0.29. On the four list tasks the two were close. One scenario (login) was rerun after a bug fix we made;
+the first run of it failed 0 of 5.
+
+**Long open-web tasks, where Browser Use was ahead.** On two open-web tasks (browser-layer 0.1.5, 2 runs each), Browser Use
+won one outright: on bu2-178 it took 50 to 64 steps and 3.2M to 3.7M input tokens against our 195 to 202 steps and 18M to
+20M, and scored higher. The other task tied on score. Browser Use's agent fetched many pages in one script; ours opened them
+one at a time, and the batch commands that would do it were barely used. Two tasks and two runs are too few to say more
+than that.
+
+Small fixture sites, one agent family, medians of 3 to 5 runs: these show a pattern, not a general result.
 
 ## What's new in 0.1.6
 
